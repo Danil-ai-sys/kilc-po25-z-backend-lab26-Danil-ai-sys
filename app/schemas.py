@@ -1,7 +1,10 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")       # a body with "role" gets 422
     name: str = Field(min_length=1, max_length=50)
     password: str = Field(min_length=8, max_length=128)
     display_name: str | None = None
@@ -13,6 +16,11 @@ class UserOut(BaseModel):
     id: int
     name: str
     display_name: str
+    role: str
+
+
+class RoleIn(BaseModel):
+    role: Literal["user", "admin"]
 
 
 class LotIn(BaseModel):

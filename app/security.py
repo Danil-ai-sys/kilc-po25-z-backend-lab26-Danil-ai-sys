@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException
@@ -46,3 +47,15 @@ def get_current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)
     if user is None:
         raise HTTPException(401, "Invalid token", headers={"WWW-Authenticate": "Bearer"})
     return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_admin(user: CurrentUser) -> User:
+    if user.role != "admin":
+        raise HTTPException(403, "Admins only")
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]

@@ -24,6 +24,8 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 | id | int | primary key |
 | name | str | unique |
 | password_hash | str | never the password |
+| display_name | str | shown name, equals `name` by default |
+| role | str | `"user"` or `"admin"`, `server_default="user"` |
 
 ### lots (items)
 
@@ -49,15 +51,17 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 |---|---|---|---|---|
 | GET | /health | no | 200 | 1 |
 | POST | /lots | yes | 201, 401, 422 | 1 |
-| GET | /lots | no | 200 (`limit`, `offset`) | 1 |
+| GET | /lots | no | 200 (`q`, `after`, `limit`, `offset`), 422 | 1, 25 |
 | GET | /lots/{id} | no | 200, 404 | 1 |
 | PATCH | /lots/{id} | yes, owner only | 200, 401, 403, 404 | 1 |
-| DELETE | /lots/{id} | yes, owner only | 204, 401, 403, 404 | 1 |
+| DELETE | /lots/{id} | yes, owner or admin | 204, 401, 403, 404 | 1, 26 |
 | POST | /lots/{id}/bids | yes | 201, 401, 404, 422 | 2 |
 | GET | /lots/{id}/bids | no | 200 oldest first, 404 | 2 |
 | POST | /users | no | 201, 409, 422 | 3 |
 | POST | /auth/token | no | 200, 401 | 3 |
 | GET | /users/me | yes | 200, 401 | 3 |
+| GET | /users | yes, admin only | 200, 401, 403 | 26 |
+| PATCH | /users/{id}/role | yes, admin only | 200, 401, 403, 404, 422 | 26 |
 | WS | /ws/lots/{id}?token=... | yes, in the query | accepted, or closed with 1008 | 4 |
 
 ## WebSocket events
@@ -78,9 +82,10 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 | app/database.py | `engine`, `SessionLocal`, `Base`, `get_db` |
 | app/models.py | tables `users`, `lots`, `bids` |
 | app/schemas.py | request and response models, `lot_out`, `bid_out` |
-| app/auth.py | password hash, JWT token, `get_current_user` |
+| app/security.py | password hash, JWT token, `get_current_user`, `CurrentUser`, `AdminUser` |
 | app/realtime.py | `ConnectionManager`: one room for each lot |
-| app/routers/users.py | `/users`, `/auth/token`, `/users/me` |
+| app/routers/users.py | `/users`, `/auth/token`, `/users/me`, `/users/{id}/role` |
+| make_admin.py | makes a user an admin straight in the database |
 | app/routers/lots.py | routes of `/lots` |
 | app/routers/bids.py | routes of `/lots/{id}/bids` |
 | app/routers/live.py | the WebSocket route |

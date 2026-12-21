@@ -1,43 +1,38 @@
-# Report, lab 25
+# Report, lab 26
 
 **Name: Sobar Danil**
 **Group: PO 25-Z**
 
 ## PR
 
-- My `search` PR: https://github.com/Danil-ai-sys/kilc-po25-z-backend-lab25-Danil-ai-sys/pull/1
+- My `roles` PR: (вставь ссылку после того, как откроешь PR из ветки `roles`)
 
-## Numbers from `python bench.py`
+## Who may do what
 
-| Request | Before: first id | After: rows | After: first id | After: ms |
-|---|---|---|---|---|
-| `?limit=20&offset=99000` | 99001 | 20 | 99001 | 8.8 |
-| `?limit=20&after=99000` | 1 | 20 | 99001 | 5.7 |
-| `?q=green&limit=20` | 1 | 20 | 11 | 6.6 |
-| `?q=nothing&limit=20` | 1 | 0 | - | 28.6 |
+Check each line in `/docs` and write the status code you got: 200, 201, 204, 401 or 403.
+"Someone else's item" means an item made by another user.
 
-`SQL only` lines after your changes:
-
-| SQL only | ms | SQLite plan |
-|---|---|---|
-| `offset=99000` | 2.48 | SCAN lots |
-| `after=99000` | 0.10 | SEARCH lots USING INTEGER PRIMARY KEY (rowid>?) |
-| `q=nothing` | 26.05 | SCAN lots |
+| Request | No token | user | admin |
+|---|---|---|---|
+| `GET` the item list | 200 | 200 | 200 |
+| `POST` a new item | 401 | 201 | 201 |
+| `PATCH` my own item | - | 200 | 200 |
+| `PATCH` someone else's item | 401 | 403 | 403 |
+| `DELETE` my own item | - | 204 | 204 |
+| `DELETE` someone else's item | 401 | 403 | 204 |
+| `GET /users` | 401 | 403 | 200 |
+| `PATCH /users/{id}/role` | 401 | 403 | 200 |
 
 ## Check
 
-I searched for a Russian word in small letters. What I typed, what was in the item, and what I got:
+`POST /users` with `"role": "admin"` in the body. What status did you get, and which line of your code gave it?
 
-I typed `велосипед`, the item title was `Велосипед`, and I got `[]` (nothing found).
+I got 422. It is the line `model_config = ConfigDict(extra="forbid")` in `UserIn` (`app/schemas.py`): a field that `UserIn` does not have makes the whole body invalid.
 
-Why? One sentence.
+`boss` is logged in as admin. You run `python make_admin.py boss user`. `boss` calls `GET /users` again with the same token. What does `boss` get, and why? One sentence.
 
-SQLite `lower()` changes only Latin letters, so `Велосипед` and `велосипед` are different words for it.
+`boss` gets 403, because the role is not stored in the token: `get_current_user` reads the user row from the database on every request, so the new role `"user"` applies at once.
 
-Page 1 was `?limit=3`. Then someone deleted one of those 3 items. Which item does `?limit=3&offset=3` never show? (Hint: `pages.html`.)
+Why does the delete route check "owner or admin" itself, instead of using `AdminUser`? One sentence.
 
-The 4th item (the first one of page 2): after the delete every row moves up by one, so `offset=3` starts from the old 5th item.
-
-`q=green` and `q=nothing` both have the plan `SCAN`, but `q=nothing` is much slower. Why? One sentence.
-
-`q=green` stops after the first 20 matches (they are found near the start, `LIMIT` stops the reading). `q=nothing` has no matches, so SQLite reads all 100 000 rows.
+`AdminUser` only looks at who is calling, but "owner or admin" needs the lot itself (its `owner_id`), so the route must first find the lot and then compare.
