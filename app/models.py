@@ -11,6 +11,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password_hash: Mapped[str]
     display_name: Mapped[str]
+    role: Mapped[str] = mapped_column(server_default="user")     # "user" or "admin"
 
 
 class Lot(Base):

@@ -14,105 +14,150 @@ fastapi dev app/main.py
 pytest
 ```
 
-<!-- lab 25 instructions below -->
+<!-- lab 26 instructions below -->
 
 ---
 
-# Lab 25: Search and pages by id
+# Lab 26: Roles
 
-Two lessons, Mon 30.11: 13:00 to 13:50 and 14:00 to 14:50. Your item list gets two new query parameters: `q` finds items by a word, `after` gives the next page by id.
+Two lessons, Tue 01.12: 13:00 to 13:50 and 14:00 to 14:50. Every user gets a role, `"user"` or `"admin"`. An admin can see all users, change roles and delete any item.
 
-Before you start, open `pages.html` from this repository in the browser and go through all the steps with the «Дальше» button.
+Before you start, open `roles.html` from this repository in the browser and go through all the steps with the «Дальше» button.
 
-## 0. Bring your lab 24 code here (5 min)
+## 0. Bring your lab 25 code here (5 min)
 
 - [ ] Clone this repository.
-- [ ] Copy from your lab 24 folder: `app/`, `docs/`, `migrations/`, `alembic.ini`, `service.py`, `ARCHITECTURE.md`, `requirements.txt`, `pytest.ini`, `.env.example`, `.env`.
-- [ ] Do not copy `tests/` or `bench.py`: this repository has newer ones. Do not copy `.git`, `.venv`, `.db` files or `conftest.py` either.
-- [ ] Copy the top part of your lab 24 README over the first 3 lines of this one.
-- [ ] `git add .`, `git commit -m "Lab 24 code"`, `git push`. Then `git switch -c search`.
+- [ ] Copy from your lab 25 folder: `app/`, `docs/`, `migrations/`, `alembic.ini`, `service.py`, `ARCHITECTURE.md`, `requirements.txt`, `pytest.ini`, `.env.example`, `.env`.
+- [ ] Do not copy `tests/`, `bench.py`, `conftest.py`, `.git`, `.venv` or `.db` files. This repository has its own, and a new file `make_admin.py`.
+- [ ] Copy the top part of your lab 25 README over the first 3 lines of this one.
+- [ ] `git add .`, `git commit -m "Lab 25 code"`, `git push`. Then `git switch -c roles`.
+- [ ] `pytest`: tests 1 to 9 pass, `tests/test_10_roles.py` fails. That is your work for today.
 
-## 1. Measure (5 min)
+## Lesson 1, part A. The role column (20 min)
+
+- [ ] In `app/models.py`, add one line to `User`:
+
+```python
+    role: Mapped[str] = mapped_column(server_default="user")     # "user" or "admin"
+```
+
+- [ ] Make a migration and run it:
 
 ```bash
-python bench.py
+alembic revision --autogenerate -m "add role"
+alembic upgrade head
 ```
 
-The first run fills `bench.db` with 100 000 items. Write the numbers into the **Before** columns of `REPORT.md`.
+Open the new file in `migrations/versions/`. You should see `server_default='user', nullable=False`. One step is enough this time: the database writes `"user"` into every old row by itself.
 
-The `after` and `q` lines end with `<- ... is ignored`. That is fine for now: your route has no such parameters yet, and FastAPI drops query parameters the function does not have, so you get the first 20 items.
-
-## Lesson 1. Search: `?q=` (35 min)
-
-Search goes over the text column of your item:
-
-| Service | Column |
-|---|---|
-| Live auction | `title` |
-| Food order tracker | `dish` |
-| Clinic queue | `doctor` |
-| Live poll | `question` |
-
-- [ ] In the route that lists items, add the parameter `q` and one `where`:
+- [ ] In `app/schemas.py`, add `role: str` to `UserOut`, and add this line at the top of `UserIn`:
 
 ```python
-from typing import Annotated
-
-from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 
 
-@router.get("", response_model=list[LotOut])
-def list_lots(
-    session: SessionDep,
-    q: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
-    limit: int = 20,
-    offset: int = 0,
-):
-    stmt = select(Lot).options(selectinload(Lot.owner))
-    if q is not None:
-        stmt = stmt.where(Lot.title.icontains(q, autoescape=True))
-    stmt = stmt.order_by(Lot.id).limit(limit).offset(offset)
-    return [lot_out(lot) for lot in session.scalars(stmt)]
+class UserIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")       # a body with "role" gets 422
+    ...
 ```
 
-Use your own class and column (`Order.dish`, `Queue.doctor`, `Poll.question`). Keep what you already had in this function, for example `min(limit, settings.max_page_size)` from lab 22.
+- [ ] `pytest tests/test_10_roles.py -k "user_is_user or shows_role or sign_up_as_admin or old_users"`: 4 passed
 
-- [ ] `pytest tests/test_9_search_pages.py -k test_search`: 7 passed
-- [ ] In Swagger (`/docs`), make an item with a Russian word in the text column: `Велосипед`, `Плов`, `Терапевт` or `Чай или кофе?`. Search for it in small letters: `велосипед`, `плов`... Write in `REPORT.md` what you got.
-
-> **Что делает `icontains`.** Это «содержит, без учёта регистра». SQLAlchemy превращает его в `lower(title) LIKE '%' || lower(:q) || '%'`. Знак `%` в `LIKE` значит «любой текст», поэтому `%bike%` находит `bike` в любом месте строки: `Old bike`, `BIKE helmet`.
+> **Почему `server_default`, а не `default`.** `default="user"` знает только Python: его подставляет SQLAlchemy, когда вы создаёте `User(...)` в коде. Старым строкам в таблице он ничего не даст, и миграция с `NOT NULL` упадёт. `server_default="user"` пишется в саму таблицу (`DEFAULT 'user'`), поэтому SQLite сам заполняет старые строки. В lab 23 с `display_name` так было нельзя: там значение у каждого своё (имя), а здесь у всех одно.
 >
-> **Зачем `autoescape=True`.** В `LIKE` есть два особых знака: `%` (любой текст) и `_` (одна любая буква). Без `autoescape` поиск `?q=%` найдёт все строки таблицы, а `?q=_` тоже все. С `autoescape=True` SQLAlchemy ставит перед ними `/`, и они ищутся как обычные знаки: `?q=50%` найдёт только «Sale 50%».
->
-> **Почему поиск читает всю таблицу.** Индекс отсортирован по началу текста, как телефонная книга. В ней легко найти всех, кто начинается на «Ali», но не всех, у кого внутри «li». Поэтому `LIKE '%bike%'` всегда даёт `SCAN`. Посмотрите на строку `q=nothing` в `bench.py`: совпадений нет, и SQLite прочитал все 100 000 строк.
->
-> **Русские буквы.** `lower()` в SQLite меняет только латинские буквы. `Велосипед` и `велосипед` для него разные слова. В PostgreSQL для этого есть `ILIKE`, он знает и кириллицу.
+> **Зачем `extra="forbid"`.** Без него Pydantic молча выбрасывает лишние поля. С ним тело `{"name": "x", "password": "...", "role": "admin"}` получает 422. Так никто не сможет даже попробовать записаться админом через API.
 
-## Lesson 2. Pages by id: `?after=` (30 min)
+## Lesson 1, part B. Make yourself an admin (10 min)
 
-- [ ] Add one more parameter and one more `where`, before `order_by`:
+There is no API route that makes the first admin. Only the owner of the server can do it, straight in the database:
+
+- [ ] `fastapi dev app/main.py`, open `/docs`, sign up two users, for example `boss` and `aida`.
+- [ ] In a second terminal (same folder, venv on), run `python make_admin.py boss`. The server can keep running.
+- [ ] Log in as `boss` (the Authorize button) and call `GET /users/me`: the role is `"admin"`.
+
+> **Почему нет маршрута «сделать меня админом».** Любой маршрут в API может вызвать кто угодно из интернета. Если бы первый админ назначался через API, им стал бы тот, кто первым об этом узнал. Поэтому первого админа ставят руками: скрипт, SQL или миграция с данными. Дальше уже админ назначает других через `PATCH /users/{id}/role`.
+
+## Lesson 2, part C. Admin only routes (25 min)
+
+- [ ] In `app/deps.py`, under `CurrentUser`, add a second gate:
 
 ```python
-    after: Annotated[int | None, Query(ge=0)] = None,
+def require_admin(user: CurrentUser) -> User:
+    if user.role != "admin":
+        raise HTTPException(403, "Admins only")
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]
 ```
+
+- [ ] In `app/schemas.py`, add:
 
 ```python
-    if after is not None:
-        stmt = stmt.where(Lot.id > after)
+from typing import Annotated, Literal
+
+
+class RoleIn(BaseModel):
+    role: Literal["user", "admin"]
 ```
 
-- [ ] In Swagger: `GET /items` with `limit=3`. Take the `id` of the last row and ask again with `limit=3` and `after=<that id>`. You get the next 3 items. Then try `q` and `after` together.
-- [ ] `pytest tests/test_9_search_pages.py -k test_after`: 4 passed
+- [ ] In `app/routers/users.py`, add two routes. `admin: AdminUser` is the whole check: FastAPI runs both gates before the function starts.
 
-> **Чем плох `offset`.** `offset=20` значит «пропусти первые 20 строк». Если пока вы читали первую страницу, кто-то удалил строку с неё, все строки сдвинулись на одну вверх. Вторая страница начнётся на одну строку дальше, и одну строку вы не увидите никогда. В списке «сначала новые», как в чате, бывает и наоборот: новая строка сдвигает всё вниз, и одна строка приходит дважды.
+```python
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import select
+
+from app.deps import AdminUser, CurrentUser, SessionDep
+from app.models import User
+from app.schemas import RoleIn, UserIn, UserOut
+
+...
+
+@router.get("", response_model=list[UserOut])
+def list_users(session: SessionDep, admin: AdminUser):
+    return session.scalars(select(User).order_by(User.id)).all()
+
+
+@router.patch("/{user_id}/role", response_model=UserOut)
+def set_role(user_id: int, payload: RoleIn, session: SessionDep, admin: AdminUser):
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, f"User {user_id} not found")
+    user.role = payload.role
+    session.commit()
+    session.refresh(user)
+    return user
+```
+
+- [ ] In `/docs`: `GET /users` without a token, as `aida`, as `boss`. Write the three answers into `REPORT.md`.
+- [ ] `pytest tests/test_10_roles.py -k "list_users or set_role or unknown or from_the_database"`: 8 passed
+
+> **401 или 403.** 401: «кто вы?» Токена нет, он сломан или истёк. Помогает войти заново. 403: «я знаю, кто вы, и вам нельзя». Войти заново не поможет. Первые ворота (`CurrentUser`) отвечают 401, вторые (`AdminUser`) отвечают 403.
 >
-> **Почему `offset` медленный на дальних страницах.** Чтобы пропустить 99 000 строк, SQLite читает их по одной и выбрасывает (`SCAN`). `id > 99000` прыгает сразу на нужное место по первичному ключу (`SEARCH ... USING INTEGER PRIMARY KEY`). Смотрите строки `SQL only` в `bench.py`.
->
-> **Как клиент листает.** Первая страница без `after`. Каждая следующая: `after` = `id` последней строки прошлой страницы. Пустой список значит, что страниц больше нет.
+> **Почему роль не пишут в токен.** `get_current_user` и так читает строку пользователя из базы на каждый запрос, поэтому `user.role` всегда свежий. Если бы роль лежала в токене, снятый админ оставался бы админом, пока токен не истечёт. Тест `test_role_comes_from_the_database` проверяет именно это: тот же токен, роль поменялась, ответ поменялся.
 
-## 3. Measure again and hand in by 14:50 (15 min)
+## Lesson 2, part D. Owner or admin (10 min)
 
-- [ ] `python bench.py`. Write the numbers into the **After** columns of `REPORT.md`. No line ends with `ignored`.
-- [ ] `pytest`: everything passes, `tests/test_9_search_pages.py` 11 of 11
-- [ ] Commit, push, open a PR from `search`, read your own **Files changed**, merge
+An admin removes bad items, for example spam. An admin does not rewrite other people's items.
+
+- [ ] In the route that deletes an item, change the owner check:
+
+```python
+    if lot.owner_id != user.id and user.role != "admin":
+        raise HTTPException(403, f"Lot {lot_id} belongs to another user")
+```
+
+Use your own names (`order`, `queue`, `poll`). Leave the PATCH route as it is: owner only.
+
+- [ ] `pytest tests/test_10_roles.py`: 15 passed
+
+> **Почему эта проверка в маршруте, а не в зависимости.** «Только админ» не зависит от записи, поэтому это зависимость. «Владелец или админ» требует саму запись: сначала найти её по id, потом сравнить `owner_id`. Поэтому проверка стоит в маршруте после поиска.
+
+## Hand in by 14:50 (5 min)
+
+- [ ] `pytest`: everything passes
+- [ ] Fill in the table in `REPORT.md`
+- [ ] Commit, push, open a PR from `roles`, read your own **Files changed**, merge
 - [ ] `REPORT.md` filled in, committed to `main`
+
+Deadline: Thu 03.12, 23:59.
