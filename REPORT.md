@@ -5,7 +5,7 @@
 
 ## PR
 
-- My `roles` PR: (вставь ссылку после того, как откроешь PR из ветки `roles`)
+- My `roles` PR: https://github.com/Danil-ai-sys/kilc-po25-z-backend-lab26-Danil-ai-sys/pull/1
 
 ## Who may do what
 
